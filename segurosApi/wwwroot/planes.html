@@ -1,0 +1,275 @@
+﻿<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="utf-8">
+    <title>Gestión de Planes | LAFISE</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+    <style>
+        .error-feedback {
+            font-size: 0.8em;
+            color: #dc3545;
+            display: none;
+        }
+
+        .is-invalid + .error-feedback {
+            display: block;
+        }
+
+        body {
+            background-color: #f8f9fa;
+        }
+    </style>
+</head>
+
+<body class="container mt-4">
+
+    <div class="mb-3">
+        <a href="/menu.html" class="btn btn-secondary shadow-sm">← Volver al menú</a>
+    </div>
+
+    <div class="bg-white p-4 rounded shadow-sm">
+        <h2 class="mb-4">Listado de Planes de Seguro</h2>
+
+        <div class="row mb-3 align-items-end">
+            <div class="col-md-4">
+                <label class="form-label small">Filtrar catálogo</label>
+                <input id="filtro" class="form-control" placeholder="🔍 Buscar por nombre o tipo..." onkeyup="filtrar()">
+            </div>
+            <div class="col-md-2">
+                <button class="btn btn-primary w-100 shadow-sm" onclick="nuevoPlan()">+ Nuevo Plan</button>
+            </div>
+        </div>
+
+        <div class="table-responsive">
+            <table class="table table-hover table-bordered align-middle">
+                <thead class="table-dark">
+                    <tr>
+                        <th>ID</th>
+                        <th>Nombre del Plan</th>
+                        <th>Tipo de Seguro</th>
+                        <th>Precio Base</th>
+                        <th>Registro</th>
+                        <th>Estado</th>
+                        <th>Acciones</th>
+                    </tr>
+                </thead>
+                <tbody id="tablaPlanes"></tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="modal fade" id="modalPlan" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header bg-primary text-white">
+                    <h5 class="modal-title" id="modalTitulo">Plan</h5>
+                    <button class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <form id="formPlan" novalidate>
+                        <input type="hidden" id="idPlan">
+
+                        <div class="mb-3">
+                            <label class="form-label fw-bold">Nombre del Plan</label>
+                            <input class="form-control" id="nombrePlan" placeholder="Ej: Plan Vida Oro">
+                            <div class="error-feedback">El nombre del plan es obligatorio.</div>
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label fw-bold">Tipo de Seguro</label>
+                            <select class="form-select" id="tipoSeguro">
+                                <option value="">Seleccione un tipo...</option>
+                                <option value="Vida">Vida</option>
+                                <option value="Vehículo">Vehículo</option>
+                                <option value="Salud">Salud</option>
+                                <option value="Hogar">Hogar</option>
+                                <option value="Empresarial">Empresarial</option>
+                            </select>
+                            <div class="error-feedback">Seleccione un tipo de seguro.</div>
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label fw-bold">Precio Base (Mensual)</label>
+                            <div class="input-group">
+                                <span class="input-group-text">$</span>
+                                <input class="form-control" id="precioBase" type="number" step="0.01" placeholder="0.00">
+                                <div class="error-feedback">Ingrese un precio válido (mínimo 1.00).</div>
+                            </div>
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label fw-bold">Fecha de Lanzamiento</label>
+                            <input class="form-control" id="fechaRegistro" type="date">
+                            <div class="error-feedback">La fecha es obligatoria.</div>
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label fw-bold">Estado del Plan</label>
+                            <select class="form-select" id="estado">
+                                <option value="Activo">Activo</option>
+                                <option value="Inactivo">Inactivo (Descontinuado)</option>
+                            </select>
+                        </div>
+                    </form>
+                </div>
+                <div class="modal-footer">
+                    <button class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+                    <button class="btn btn-success" onclick="validarYGuardar()">Guardar Plan</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+
+    <script>
+        let listaPlanes = [];
+        let modal = new bootstrap.Modal(document.getElementById('modalPlan'));
+
+        // --- VALIDACIONES ---
+        function validarCampos() {
+            let esValido = true;
+            const campos = [
+                { id: 'nombrePlan', validacion: (v) => v.trim().length > 2 },
+                { id: 'tipoSeguro', validacion: (v) => v !== "" },
+                { id: 'precioBase', validacion: (v) => parseFloat(v) >= 1 },
+                { id: 'fechaRegistro', validacion: (v) => v !== "" }
+            ];
+
+            campos.forEach(campo => {
+                const el = document.getElementById(campo.id);
+                if (!campo.validacion(el.value)) {
+                    el.classList.add('is-invalid');
+                    esValido = false;
+                } else {
+                    el.classList.remove('is-invalid');
+                }
+            });
+            return esValido;
+        }
+
+        async function validarYGuardar() {
+            if (validarCampos()) {
+                await guardarPlan();
+            } else {
+                Swal.fire("Atención", "Revisa los campos marcados en rojo.", "warning");
+            }
+        }
+
+        // --- LÓGICA DE DATOS ---
+        async function cargarPlanes() {
+            try {
+                const resp = await fetch("/api/Plans");
+                listaPlanes = await resp.json();
+                pintarTabla(listaPlanes);
+            } catch (error) { console.error("Error:", error); }
+        }
+
+        function pintarTabla(data) {
+            const tabla = document.getElementById("tablaPlanes");
+            tabla.innerHTML = "";
+            data.forEach(p => {
+                const badge = p.estado === "Activo" ? 'bg-success' : 'bg-danger';
+                tabla.innerHTML += `
+                        <tr>
+                            <td>${p.idPlan}</td>
+                            <td class="fw-bold text-uppercase">${p.nombrePlan}</td>
+                            <td><span class="badge bg-info text-dark">${p.tipoSeguro}</span></td>
+                            <td>$${p.precioBase.toLocaleString('en-US', { minimumFractionDigits: 2 })}</td>
+                            <td>${p.fechaRegistro.substring(0, 10)}</td>
+                            <td><span class="badge ${badge}">${p.estado}</span></td>
+                            <td>
+                                <button class="btn btn-warning btn-sm" onclick='editar(${JSON.stringify(p)})'>Editar</button>
+                                <button class="btn btn-danger btn-sm" onclick="eliminar(${p.idPlan})">Eliminar</button>
+                            </td>
+                        </tr>`;
+            });
+        }
+
+        function filtrar() {
+            const texto = document.getElementById("filtro").value.toLowerCase();
+            const filtrado = listaPlanes.filter(p =>
+                p.nombrePlan.toLowerCase().includes(texto) ||
+                p.tipoSeguro.toLowerCase().includes(texto)
+            );
+            pintarTabla(filtrado);
+        }
+
+        function nuevoPlan() {
+            document.querySelectorAll('.is-invalid').forEach(i => i.classList.remove('is-invalid'));
+            document.getElementById("modalTitulo").innerText = "Crear Nuevo Plan";
+            document.getElementById("idPlan").value = "";
+            document.getElementById("formPlan").reset();
+            document.getElementById("estado").value = "Activo";
+            document.getElementById("fechaRegistro").value = new Date().toISOString().substring(0, 10);
+            modal.show();
+        }
+
+        function editar(p) {
+            document.querySelectorAll('.is-invalid').forEach(i => i.classList.remove('is-invalid'));
+            document.getElementById("modalTitulo").innerText = "Editando Plan: " + p.nombrePlan;
+            document.getElementById("idPlan").value = p.idPlan;
+            document.getElementById("nombrePlan").value = p.nombrePlan;
+            document.getElementById("tipoSeguro").value = p.tipoSeguro;
+            document.getElementById("precioBase").value = p.precioBase;
+            document.getElementById("fechaRegistro").value = p.fechaRegistro.substring(0, 10);
+            document.getElementById("estado").value = p.estado;
+            modal.show();
+        }
+
+        async function guardarPlan() {
+            const id = document.getElementById("idPlan").value;
+            const plan = {
+                nombrePlan: document.getElementById("nombrePlan").value,
+                tipoSeguro: document.getElementById("tipoSeguro").value,
+                precioBase: parseFloat(document.getElementById("precioBase").value),
+                fechaRegistro: document.getElementById("fechaRegistro").value,
+                estado: document.getElementById("estado").value,
+                creadoPor: "admin",
+                editadoPor: "admin"
+            };
+
+            const url = id === "" ? "/api/Plans" : "/api/Plans/" + id;
+            const metodo = id === "" ? "POST" : "PUT";
+            if (id !== "") plan.idPlan = parseInt(id);
+
+            try {
+                const resp = await fetch(url, {
+                    method: metodo,
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(plan)
+                });
+
+                if (resp.ok) {
+                    Swal.fire({ icon: 'success', title: 'Plan Guardado', timer: 1500, showConfirmButton: false });
+                    modal.hide();
+                    cargarPlanes();
+                }
+            } catch (error) {
+                Swal.fire("Error", "No se pudo conectar con el servidor", "error");
+            }
+        }
+
+        async function eliminar(id) {
+            const result = await Swal.fire({
+                title: '¿Confirmas la eliminación?',
+                text: "Esto puede afectar a las pólizas asociadas.",
+                icon: 'warning',
+                showCancelButton: true,
+                confirmButtonText: 'Sí, eliminar'
+            });
+
+            if (result.isConfirmed) {
+                const resp = await fetch("/api/Plans/" + id, { method: "DELETE" });
+                if (resp.ok) {
+                    Swal.fire('Eliminado', 'Plan removido del catálogo.', 'success');
+                    cargarPlanes();
+                }
+            }
+        }
+
+        cargarPlanes();
+    </script>
+</body>
+</html>

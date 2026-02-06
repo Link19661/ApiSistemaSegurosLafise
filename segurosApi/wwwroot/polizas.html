@@ -1,0 +1,308 @@
+﻿<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="utf-8">
+    <title>Control de Pólizas | LAFISE</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+    <style>
+        .error-feedback {
+            font-size: 0.8em;
+            color: #dc3545;
+            display: none;
+        }
+
+        .is-invalid + .error-feedback {
+            display: block;
+        }
+
+        .card-poliza {
+            background: white;
+            border-radius: 12px;
+            padding: 25px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.05);
+        }
+    </style>
+</head>
+
+<body class="bg-light">
+
+    <div class="container mt-4">
+        <div class="mb-3">
+            <a href="/menu.html" class="btn btn-secondary btn-sm">← Volver al menú</a>
+        </div>
+
+        <div class="card-poliza">
+            <h2 class="mb-4 text-primary fw-bold">Gestión de Pólizas de Seguro</h2>
+
+            <div class="row mb-3 g-2 align-items-end">
+                <div class="col-md-5">
+                    <label class="form-label small fw-bold">Búsqueda inteligente</label>
+                    <input id="filtro" class="form-control" placeholder="🔍 Buscar por cliente o número de póliza..." onkeyup="filtrar()">
+                </div>
+                <div class="col-md-3">
+                    <button class="btn btn-success w-100 fw-bold" onclick="nuevaPoliza()">
+                        + Emitir Nueva Póliza
+                    </button>
+                </div>
+            </div>
+
+            <div class="table-responsive">
+                <table class="table table-hover align-middle">
+                    <thead class="table-dark">
+                        <tr>
+                            <th>ID</th>
+                            <th>Asegurado</th>
+                            <th>Plan Contratado</th>
+                            <th>N° Póliza</th>
+                            <th>Vigencia (Inicio)</th>
+                            <th>Vencimiento</th>
+                            <th>Estado</th>
+                            <th>Acciones</th>
+                        </tr>
+                    </thead>
+                    <tbody id="tablaPolizas"></tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <div class="modal fade" id="modalPoliza" tabindex="-1">
+        <div class="modal-dialog modal-lg">
+            <div class="modal-content">
+                <div class="modal-header bg-dark text-white">
+                    <h5 class="modal-title" id="modalTitulo">Registro de Póliza</h5>
+                    <button class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <form id="formPoliza" novalidate>
+                        <input type="hidden" id="idPoliza">
+
+                        <div class="row">
+                            <div class="col-md-6 mb-3">
+                                <label class="form-label fw-bold">Seleccionar Cliente</label>
+                                <select class="form-select" id="clienteId">
+                                    <option value="">Cargando clientes...</option>
+                                </select>
+                                <div class="error-feedback">Debe seleccionar un asegurado.</div>
+                            </div>
+                            <div class="col-md-6 mb-3">
+                                <label class="form-label fw-bold">Seleccionar Plan</label>
+                                <select class="form-select" id="planId">
+                                    <option value="">Cargando planes...</option>
+                                </select>
+                                <div class="error-feedback">Debe seleccionar un plan de cobertura.</div>
+                            </div>
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label fw-bold">Número de Póliza Único</label>
+                            <input class="form-control" id="numeroPoliza" placeholder="Ej: POL-2024-XXXX">
+                            <div class="error-feedback">El número de póliza es requerido.</div>
+                        </div>
+
+                        <div class="row">
+                            <div class="col-md-6 mb-3">
+                                <label class="form-label fw-bold">Fecha de Inicio</label>
+                                <input class="form-control" id="fechaInicio" type="date">
+                                <div class="error-feedback">Defina el inicio de vigencia.</div>
+                            </div>
+                            <div class="col-md-6 mb-3">
+                                <label class="form-label fw-bold">Fecha de Fin</label>
+                                <input class="form-control" id="fechaFin" type="date">
+                                <div class="error-feedback">Defina la fecha de vencimiento.</div>
+                            </div>
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label fw-bold">Estado Actual</label>
+                            <select class="form-select" id="estado">
+                                <option value="Activo">Activo (Vigente)</option>
+                                <option value="Inactivo">Inactivo (Vencida/Cancelada)</option>
+                            </select>
+                        </div>
+                    </form>
+                </div>
+                <div class="modal-footer">
+                    <button class="btn btn-outline-secondary" data-bs-dismiss="modal">Cerrar</button>
+                    <button class="btn btn-primary px-4" onclick="validarYGuardar()">Guardar Póliza</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+
+    <script>
+        let listaPolizas = [];
+        let modal = new bootstrap.Modal(document.getElementById('modalPoliza'));
+
+        // --- CARGAR SELECTS DINÁMICOS ---
+        async function cargarSelectores() {
+            try {
+                const [resCli, resPla] = await Promise.all([
+                    fetch("/api/Clientes"),
+                    fetch("/api/Plans")
+                ]);
+                const clientes = await resCli.json();
+                const planes = await resPla.json();
+
+                const selectCli = document.getElementById("clienteId");
+                const selectPla = document.getElementById("planId");
+
+                selectCli.innerHTML = '<option value="">-- Seleccione Cliente --</option>' +
+                    clientes.map(c => `<option value="${c.idCliente}">${c.nombreCompleto}</option>`).join('');
+
+                selectPla.innerHTML = '<option value="">-- Seleccione Plan --</option>' +
+                    planes.map(p => `<option value="${p.idPlan}">${p.nombrePlan} ($${p.precioBase})</option>`).join('');
+            } catch (e) { console.error("Error al cargar catálogos:", e); }
+        }
+
+        // --- VALIDACIONES ---
+        function validarFormulario() {
+            let esValido = true;
+            const campos = [
+                { id: 'clienteId', validacion: (v) => v !== "" },
+                { id: 'planId', validacion: (v) => v !== "" },
+                { id: 'numeroPoliza', validacion: (v) => v.trim().length > 3 },
+                { id: 'fechaInicio', validacion: (v) => v !== "" },
+                { id: 'fechaFin', validacion: (v) => v !== "" }
+            ];
+
+            campos.forEach(campo => {
+                const el = document.getElementById(campo.id);
+                if (!campo.validacion(el.value)) {
+                    el.classList.add('is-invalid');
+                    esValido = false;
+                } else {
+                    el.classList.remove('is-invalid');
+                }
+            });
+            return esValido;
+        }
+
+        async function validarYGuardar() {
+            if (validarFormulario()) {
+                await guardarPoliza();
+            } else {
+                Swal.fire("Incompleto", "Por favor llene todos los campos requeridos.", "warning");
+            }
+        }
+
+        // --- CRUD ---
+        async function cargarPolizas() {
+            try {
+                const resp = await fetch("/api/Polizas");
+                listaPolizas = await resp.json();
+                pintarTabla(listaPolizas);
+            } catch (error) { console.error("Error:", error); }
+        }
+
+        function pintarTabla(data) {
+            const tabla = document.getElementById("tablaPolizas");
+            tabla.innerHTML = "";
+            data.forEach(p => {
+                const badge = p.estado === "Activo" ? 'bg-success' : 'bg-danger';
+                tabla.innerHTML += `
+                        <tr>
+                            <td>${p.idPoliza}</td>
+                            <td class="fw-bold">${p.cliente?.nombreCompleto ?? "Sin asignar"}</td>
+                            <td><span class="text-primary">${p.plan?.nombrePlan ?? "N/A"}</span></td>
+                            <td><code>${p.numeroPoliza}</code></td>
+                            <td>${p.fechaInicio.substring(0, 10)}</td>
+                            <td>${p.fechaFin.substring(0, 10)}</td>
+                            <td><span class="badge ${badge}">${p.estado}</span></td>
+                            <td>
+                                <button class="btn btn-warning btn-sm" onclick='editar(${JSON.stringify(p)})'>Editar</button>
+                                <button class="btn btn-danger btn-sm" onclick="eliminar(${p.idPoliza})">Borrar</button>
+                            </td>
+                        </tr>`;
+            });
+        }
+
+        function filtrar() {
+            const texto = document.getElementById("filtro").value.toLowerCase();
+            const filtrado = listaPolizas.filter(p =>
+                p.numeroPoliza.toLowerCase().includes(texto) ||
+                (p.cliente?.nombreCompleto ?? "").toLowerCase().includes(texto)
+            );
+            pintarTabla(filtrado);
+        }
+
+        function nuevaPoliza() {
+            document.getElementById("modalTitulo").innerText = "Emitir Nueva Póliza";
+            document.getElementById("idPoliza").value = "";
+            document.getElementById("formPoliza").reset();
+            document.querySelectorAll('.is-invalid').forEach(i => i.classList.remove('is-invalid'));
+            modal.show();
+        }
+
+        function editar(p) {
+            document.getElementById("modalTitulo").innerText = "Editar Póliza #" + p.numeroPoliza;
+            document.getElementById("idPoliza").value = p.idPoliza;
+            document.getElementById("clienteId").value = p.clienteId;
+            document.getElementById("planId").value = p.planId;
+            document.getElementById("numeroPoliza").value = p.numeroPoliza;
+            document.getElementById("fechaInicio").value = p.fechaInicio.substring(0, 10);
+            document.getElementById("fechaFin").value = p.fechaFin.substring(0, 10);
+            document.getElementById("estado").value = p.estado;
+            modal.show();
+        }
+
+        async function guardarPoliza() {
+            const id = document.getElementById("idPoliza").value;
+            const poliza = {
+                clienteId: parseInt(document.getElementById("clienteId").value),
+                planId: parseInt(document.getElementById("planId").value),
+                numeroPoliza: document.getElementById("numeroPoliza").value,
+                fechaInicio: document.getElementById("fechaInicio").value,
+                fechaFin: document.getElementById("fechaFin").value,
+                estado: document.getElementById("estado").value,
+                creadoPor: "admin",
+                editadoPor: "admin"
+            };
+
+            const url = id === "" ? "/api/Polizas" : "/api/Polizas/" + id;
+            const metodo = id === "" ? "POST" : "PUT";
+            if (id !== "") poliza.idPoliza = parseInt(id);
+
+            try {
+                const response = await fetch(url, {
+                    method: metodo,
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(poliza)
+                });
+
+                if (response.ok) {
+                    Swal.fire({ icon: 'success', title: 'Póliza Procesada', timer: 1500, showConfirmButton: false });
+                    modal.hide();
+                    cargarPolizas();
+                }
+            } catch (e) { Swal.fire("Error", "No se pudo guardar", "error"); }
+        }
+
+        async function eliminar(id) {
+            const result = await Swal.fire({
+                title: '¿Eliminar Póliza?',
+                text: "Esto anulará la cobertura del cliente.",
+                icon: 'warning',
+                showCancelButton: true,
+                confirmButtonColor: '#d33',
+                confirmButtonText: 'Sí, borrar'
+            });
+
+            if (result.isConfirmed) {
+                const resp = await fetch("/api/Polizas/" + id, { method: "DELETE" });
+                if (resp.ok) {
+                    Swal.fire('Eliminado', 'La póliza ha sido borrada.', 'success');
+                    cargarPolizas();
+                }
+            }
+        }
+
+        // Inicialización
+        cargarSelectores();
+        cargarPolizas();
+    </script>
+</body>
+</html>

@@ -1,0 +1,347 @@
+﻿<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="utf-8">
+    <title>Gestión de Pagos | LAFISE</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+    <style>
+        .error-feedback {
+            font-size: 0.8em;
+            color: #dc3545;
+            display: none;
+        }
+
+        .is-invalid + .error-feedback {
+            display: block;
+        }
+
+        .table-container {
+            background: white;
+            border-radius: 10px;
+            padding: 20px;
+        }
+
+        .poliza-info {
+            font-size: 0.9em;
+            padding: 8px;
+            border-radius: 5px;
+            margin-top: 5px;
+            display: none;
+        }
+
+        .poliza-valida {
+            background-color: #d4edda;
+            color: #155724;
+            display: block;
+            border: 1px solid #c3e6cb;
+        }
+
+        .poliza-invalida {
+            background-color: #f8d7da;
+            color: #721c24;
+            display: block;
+            border: 1px solid #f5c6cb;
+        }
+    </style>
+</head>
+<body class="bg-light">
+
+    <div class="container mt-4">
+        <div class="mb-3">
+            <a href="/menu.html" class="btn btn-secondary btn-sm">← Volver al menú</a>
+        </div>
+
+        <h2 class="mb-4 text-primary fw-bold">Gestión de Cobranza y Pagos</h2>
+
+        <div class="row mb-3 align-items-end">
+            <div class="col-md-4">
+                <label class="form-label small text-muted">Filtro de búsqueda</label>
+                <input id="filtro" class="form-control" placeholder="🔍 Buscar por póliza o método..." onkeyup="filtrar()">
+            </div>
+            <div class="col-md-2">
+                <button class="btn btn-success w-100 fw-bold" onclick="nuevoPago()">+ Registrar Pago</button>
+            </div>
+        </div>
+
+        <div class="table-container shadow-sm">
+            <table class="table table-hover align-middle">
+                <thead class="table-dark">
+                    <tr>
+                        <th>ID Pago</th>
+                        <th># Póliza</th>
+                        <th>Cliente</th>
+                        <th>Fecha</th>
+                        <th>Monto</th>
+                        <th>Método</th>
+                        <th>Estado</th>
+                        <th>Acciones</th>
+                    </tr>
+                </thead>
+                <tbody id="tablaPagos"></tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="modal fade" id="modalPago" tabindex="-1">
+        <div class="modal-dialog">
+            <div class="modal-content border-0 shadow-lg">
+                <div class="modal-header bg-primary text-white">
+                    <h5 class="modal-title" id="modalTitulo">Registro de Pago</h5>
+                    <button class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <form id="formPago" novalidate>
+                        <input type="hidden" id="idPago">
+
+                        <div class="mb-3">
+                            <label class="form-label fw-bold">ID de Póliza Asociada</label>
+                            <div class="input-group">
+                                <span class="input-group-text bg-light">#</span>
+                                <input class="form-control" id="polizaId" type="number"
+                                       placeholder="Ingrese ID y presione Enter o Tab"
+                                       onchange="validarPolizaExistente(this.value)">
+                            </div>
+                            <div id="infoPoliza" class="poliza-info"></div>
+                            <div class="error-feedback">Debe indicar una póliza existente y válida.</div>
+                        </div>
+
+                        <div class="row">
+                            <div class="col-md-6 mb-3">
+                                <label class="form-label fw-bold">Monto (USD)</label>
+                                <div class="input-group">
+                                    <span class="input-group-text">$</span>
+                                    <input class="form-control" id="montoPago" type="number" step="0.01" placeholder="0.00">
+                                    <div class="error-feedback">Monto requerido.</div>
+                                </div>
+                            </div>
+                            <div class="col-md-6 mb-3">
+                                <label class="form-label fw-bold">Fecha Pago</label>
+                                <input class="form-control" id="fechaPago" type="date">
+                            </div>
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label fw-bold">Método de Pago</label>
+                            <select class="form-select" id="metodoPago">
+                                <option value="">-- Seleccione --</option>
+                                <option value="Transferencia">Transferencia Bancaria</option>
+                                <option value="Tarjeta">Tarjeta de Crédito/Débito</option>
+                                <option value="Efectivo">Efectivo</option>
+                            </select>
+                            <div class="error-feedback">Seleccione un método.</div>
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label fw-bold">Estado</label>
+                            <select class="form-select" id="estadoPago">
+                                <option value="Activo">Confirmado</option>
+                                <option value="Inactivo">Pendiente / Anulado</option>
+                            </select>
+                        </div>
+                    </form>
+                </div>
+                <div class="modal-footer bg-light">
+                    <button class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+                    <button class="btn btn-primary px-4" id="btnGuardar" onclick="validarYGuardar()">Guardar Pago</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+
+    <script>
+        let listaPagos = [];
+        let polizaValida = false;
+        let modal = new bootstrap.Modal(document.getElementById('modalPago'));
+
+        // --- VALIDACIÓN DINÁMICA DE PÓLIZA ---
+        async function validarPolizaExistente(id) {
+            const infoDiv = document.getElementById("infoPoliza");
+            const inputPoliza = document.getElementById("polizaId");
+
+            if (!id || id <= 0) {
+                infoDiv.style.display = "none";
+                polizaValida = false;
+                return;
+            }
+
+            try {
+                const resp = await fetch(`/api/Polizas/${id}`);
+                if (resp.ok) {
+                    const poliza = await resp.json();
+
+                    // Validamos si existe el objeto cliente y su nombre (probamos ambas carcasas)
+                    const nombreCliente = poliza.cliente?.nombreCompleto || poliza.cliente?.NombreCompleto || "Cliente no identificado";
+                    const nombrePlan = poliza.plan?.nombrePlan || poliza.plan?.NombrePlan || "Plan no identificado";
+
+                    polizaValida = true;
+                    inputPoliza.classList.remove("is-invalid");
+                    infoDiv.className = "poliza-info poliza-valida";
+                    infoDiv.innerHTML = `<strong>✓ Póliza Encontrada:</strong><br>
+                                 Cliente: ${nombreCliente}<br>
+                                 Plan: ${nombrePlan}`;
+                } else {
+                    throw new Error("No encontrado");
+                }
+            } catch (err) {
+                polizaValida = false;
+                inputPoliza.classList.add("is-invalid");
+                infoDiv.className = "poliza-info poliza-invalida";
+                infoDiv.innerHTML = `<strong>✕ Error:</strong> El ID de póliza ${id} no existe.`;
+            }
+        }
+
+        // --- VALIDACIONES ---
+        function validarCampos() {
+            let esValido = true;
+            const campos = [
+                { id: 'montoPago', validacion: (v) => parseFloat(v) > 0 },
+                { id: 'fechaPago', validacion: (v) => v !== "" },
+                { id: 'metodoPago', validacion: (v) => v !== "" }
+            ];
+
+            campos.forEach(campo => {
+                const el = document.getElementById(campo.id);
+                if (!campo.validacion(el.value)) {
+                    el.classList.add('is-invalid');
+                    esValido = false;
+                } else {
+                    el.classList.remove('is-invalid');
+                }
+            });
+
+            if (!polizaValida) esValido = false;
+
+            return esValido;
+        }
+
+        async function validarYGuardar() {
+            if (validarCampos()) {
+                await guardarPago();
+            } else {
+                Swal.fire("Atención", "Verifica que la póliza sea válida y los campos estén completos.", "warning");
+            }
+        }
+
+        // --- CRUD ---
+        async function cargarPagos() {
+            try {
+                const resp = await fetch("/api/Pagos");
+                listaPagos = await resp.json();
+                pintarTabla(listaPagos);
+            } catch (e) { console.error("Error:", e); }
+        }
+
+        function pintarTabla(data) {
+            const tabla = document.getElementById("tablaPagos");
+            tabla.innerHTML = "";
+            data.forEach(p => {
+
+                const nombreCli = p.poliza?.cliente?.nombreCompleto || p.poliza?.cliente?.NombreCompleto || "N/A";
+
+                const badge = p.estado === "Activo" ? 'bg-success' : 'bg-secondary';
+                tabla.innerHTML += `
+                        <tr>
+                            <td><small class="text-muted">#${p.idPago}</small></td>
+                            <td><span class="badge bg-dark">POL-${p.polizaId}</span></td>
+                            <td>${nombreCli}</td>
+                            <td>${p.fechaPago.substring(0, 10)}</td>
+                            <td class="fw-bold text-success">$${p.montoPago.toFixed(2)}</td>
+                            <td>${p.metodoPago}</td>
+                            <td><span class="badge ${badge}">${p.estado}</span></td>
+                            <td>
+                                <button class="btn btn-warning btn-sm border" onclick='editar(${JSON.stringify(p)})'>Editar</button>
+                                <button class="btn btn-danger btn-sm border" onclick="eliminar(${p.idPago})">Borrar</button>
+                            </td>
+                        </tr>`;
+            });
+        }
+
+        function filtrar() {
+            const texto = document.getElementById("filtro").value.toLowerCase();
+            const filtrado = listaPagos.filter(p =>
+                p.polizaId.toString().includes(texto) ||
+                (p.poliza?.cliente?.nombreCompleto ?? "").toLowerCase().includes(texto) ||
+                p.metodoPago.toLowerCase().includes(texto)
+            );
+            pintarTabla(filtrado);
+        }
+
+        function nuevoPago() {
+            polizaValida = false;
+            document.getElementById("infoPoliza").style.display = "none";
+            document.querySelectorAll('.is-invalid').forEach(i => i.classList.remove('is-invalid'));
+            document.getElementById("modalTitulo").innerText = "Registrar Nuevo Pago";
+            document.getElementById("idPago").value = "";
+            document.getElementById("formPago").reset();
+            document.getElementById("fechaPago").value = new Date().toISOString().substring(0, 10);
+            modal.show();
+        }
+
+        function editar(p) {
+            document.querySelectorAll('.is-invalid').forEach(i => i.classList.remove('is-invalid'));
+            document.getElementById("modalTitulo").innerText = "Editar Pago #" + p.idPago;
+            document.getElementById("idPago").value = p.idPago;
+            document.getElementById("polizaId").value = p.polizaId;
+            document.getElementById("fechaPago").value = p.fechaPago.substring(0, 10);
+            document.getElementById("montoPago").value = p.montoPago;
+            document.getElementById("metodoPago").value = p.metodoPago;
+            document.getElementById("estadoPago").value = p.estado;
+            validarPolizaExistente(p.polizaId); // Cargar info de póliza al editar
+            modal.show();
+        }
+
+        async function guardarPago() {
+            const id = document.getElementById("idPago").value;
+            const pago = {
+                polizaId: parseInt(document.getElementById("polizaId").value),
+                fechaPago: document.getElementById("fechaPago").value,
+                montoPago: parseFloat(document.getElementById("montoPago").value),
+                metodoPago: document.getElementById("metodoPago").value,
+                estado: document.getElementById("estadoPago").value,
+                creadoPor: "admin",
+                editadoPor: "admin"
+            };
+
+            const url = id === "" ? "/api/Pagos" : "/api/Pagos/" + id;
+            const metodo = id === "" ? "POST" : "PUT";
+            if (id !== "") pago.idPago = parseInt(id);
+
+            try {
+                const response = await fetch(url, {
+                    method: metodo,
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(pago)
+                });
+
+                if (response.ok) {
+                    Swal.fire({ icon: 'success', title: 'Pago Registrado', timer: 1500, showConfirmButton: false });
+                    modal.hide();
+                    cargarPagos();
+                }
+            } catch (err) { Swal.fire("Error", "Error de red", "error"); }
+        }
+
+        async function eliminar(id) {
+            const result = await Swal.fire({
+                title: '¿Eliminar registro?',
+                icon: 'warning',
+                showCancelButton: true,
+                confirmButtonText: 'Eliminar'
+            });
+
+            if (result.isConfirmed) {
+                const resp = await fetch("/api/Pagos/" + id, { method: "DELETE" });
+                if (resp.ok) {
+                    Swal.fire('Borrado', 'Registro eliminado', 'success');
+                    cargarPagos();
+                }
+            }
+        }
+
+        cargarPagos();
+    </script>
+</body>
+</html>

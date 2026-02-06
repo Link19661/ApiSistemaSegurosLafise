@@ -1,0 +1,276 @@
+﻿<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="utf-8">
+    <title>Gestión de Clientes | LAFISE</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+    <style>
+        .error-feedback {
+            font-size: 0.8em;
+            color: #dc3545;
+            display: none;
+        }
+
+        .is-invalid + .error-feedback {
+            display: block;
+        }
+    </style>
+</head>
+
+<body class="container mt-4">
+
+    <div class="mb-3">
+        <a href="/menu.html" class="btn btn-secondary">← Volver al menú</a>
+    </div>
+
+    <h2 class="mb-4">Listado de Clientes</h2>
+
+    <div class="row mb-3">
+        <div class="col-md-4">
+            <input id="filtro" class="form-control"
+                   placeholder="🔍 Buscar por nombre o identificación..."
+                   onkeyup="filtrar()">
+        </div>
+
+        <div class="col-md-2">
+            <button class="btn btn-primary w-100" onclick="nuevoCliente()">
+                + Nuevo Cliente
+            </button>
+        </div>
+    </div>
+
+    <div class="table-responsive shadow-sm">
+        <table class="table table-hover table-bordered">
+            <thead class="table-dark">
+                <tr>
+                    <th>ID</th>
+                    <th>Nombre</th>
+                    <th>Identificación</th>
+                    <th>Teléfono</th>
+                    <th>Correo</th>
+                    <th>Estado</th>
+                    <th>Acciones</th>
+                </tr>
+            </thead>
+            <tbody id="tablaClientes"></tbody>
+        </table>
+    </div>
+
+    <div class="modal fade" id="modalCliente" tabindex="-1">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header bg-primary text-white">
+                    <h5 class="modal-title" id="modalTitulo">Cliente</h5>
+                    <button class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <form id="formCliente" novalidate>
+                        <input type="hidden" id="idCliente">
+
+                        <div class="mb-3">
+                            <label class="form-label">Nombre Completo</label>
+                            <input type="text" class="form-control" id="nombre"
+                                   placeholder="Ej: Juan Pérez">
+                            <div class="error-feedback">El nombre es obligatorio.</div>
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label">Número de Identificación</label>
+                            <input type="text" class="form-control" id="identificacion"
+                                   placeholder="Ej: 001-000000-0000A">
+                            <div class="error-feedback">La identificación es obligatoria.</div>
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label">Teléfono</label>
+                            <input type="number" class="form-control" id="telefono"
+                                   placeholder="Ej: 88889999">
+                            <div class="error-feedback">Ingrese un número de teléfono válido.</div>
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label">Correo Electrónico</label>
+                            <input type="email" class="form-control" id="correo"
+                                   placeholder="nombre@ejemplo.com">
+                            <div class="error-feedback">Ingrese un correo electrónico válido.</div>
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label">Estado</label>
+                            <select class="form-select" id="estado">
+                                <option value="Activo">Activo</option>
+                                <option value="Inactivo">Inactivo</option>
+                            </select>
+                        </div>
+                    </form>
+                </div>
+                <div class="modal-footer">
+                    <button class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+                    <button class="btn btn-success" onclick="validarYGuardar()">Guardar Cliente</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+
+    <script>
+        let listaClientes = [];
+        let modal = new bootstrap.Modal(document.getElementById('modalCliente'));
+
+        // --- VALIDACIONES ---
+        function validarCampos() {
+            let esValido = true;
+            const campos = [
+                { id: 'nombre', validacion: (v) => v.trim().length > 0 },
+                { id: 'identificacion', validacion: (v) => v.trim().length > 0 },
+                { id: 'telefono', validacion: (v) => v.length >= 8 },
+                { id: 'correo', validacion: (v) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v) }
+            ];
+
+            campos.forEach(campo => {
+                const el = document.getElementById(campo.id);
+                if (!campo.validacion(el.value)) {
+                    el.classList.add('is-invalid');
+                    esValido = false;
+                } else {
+                    el.classList.remove('is-invalid');
+                }
+            });
+
+            return esValido;
+        }
+
+        function limpiarErrores() {
+            document.querySelectorAll('.form-control').forEach(i => i.classList.remove('is-invalid'));
+        }
+
+        async function validarYGuardar() {
+            if (validarCampos()) {
+                await guardarCliente();
+            } else {
+                Swal.fire("Atención", "Por favor corrija los errores en el formulario.", "warning");
+            }
+        }
+
+        // --- LÓGICA DE API ---
+        async function cargarClientes() {
+            try {
+                const resp = await fetch("/api/Clientes");
+                listaClientes = await resp.json();
+                pintarTabla(listaClientes);
+            } catch (error) { console.error("Error:", error); }
+        }
+
+        function pintarTabla(data) {
+            const tabla = document.getElementById("tablaClientes");
+            tabla.innerHTML = "";
+            data.forEach(c => {
+                const badge = c.estado === "Activo" ? 'bg-success' : 'bg-danger';
+                tabla.innerHTML += `
+                        <tr>
+                            <td>${c.idCliente}</td>
+                            <td>${c.nombreCompleto}</td>
+                            <td>${c.numeroIdentificacion}</td>
+                            <td>${c.telefono}</td>
+                            <td>${c.correo}</td>
+                            <td><span class="badge ${badge}">${c.estado}</span></td>
+                            <td>
+                                <button class="btn btn-warning btn-sm" onclick='editar(${JSON.stringify(c)})'>Editar</button>
+                                <button class="btn btn-danger btn-sm" onclick="eliminar(${c.idCliente})">Eliminar</button>
+                            </td>
+                        </tr>`;
+            });
+        }
+
+        function filtrar() {
+            const texto = document.getElementById("filtro").value.toLowerCase();
+            const filtrado = listaClientes.filter(c =>
+                c.nombreCompleto.toLowerCase().includes(texto) ||
+                c.numeroIdentificacion.toLowerCase().includes(texto)
+            );
+            pintarTabla(filtrado);
+        }
+
+        function nuevoCliente() {
+            limpiarErrores();
+            document.getElementById("modalTitulo").innerText = "Registrar Nuevo Cliente";
+            document.getElementById("idCliente").value = "";
+            document.getElementById("formCliente").reset();
+            document.getElementById("estado").value = "Activo";
+            modal.show();
+        }
+
+        function editar(c) {
+            limpiarErrores();
+            document.getElementById("modalTitulo").innerText = "Editando: " + c.nombreCompleto;
+            document.getElementById("idCliente").value = c.idCliente;
+            document.getElementById("nombre").value = c.nombreCompleto;
+            document.getElementById("identificacion").value = c.numeroIdentificacion;
+            document.getElementById("telefono").value = c.telefono;
+            document.getElementById("correo").value = c.correo;
+            document.getElementById("estado").value = c.estado;
+            modal.show();
+        }
+
+        async function guardarCliente() {
+            const id = document.getElementById("idCliente").value;
+            const cliente = {
+                nombreCompleto: document.getElementById("nombre").value,
+                numeroIdentificacion: document.getElementById("identificacion").value,
+                telefono: parseInt(document.getElementById("telefono").value),
+                correo: document.getElementById("correo").value,
+                fechaRegistro: new Date().toISOString(),
+                estado: document.getElementById("estado").value,
+                creadoPor: "admin",
+                editadoPor: "admin"
+            };
+
+            try {
+                let url = "/api/Clientes";
+                let metodo = "POST";
+
+                if (id !== "") {
+                    url += "/" + id;
+                    metodo = "PUT";
+                    cliente.idCliente = parseInt(id);
+                }
+
+                const resp = await fetch(url, {
+                    method: metodo,
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(cliente)
+                });
+
+                if (resp.ok) {
+                    Swal.fire({ icon: 'success', title: 'Guardado', showConfirmButton: false, timer: 1500 });
+                    modal.hide();
+                    cargarClientes();
+                }
+            } catch (error) {
+                Swal.fire("Error", "Error de comunicación con el servidor", "error");
+            }
+        }
+
+        async function eliminar(id) {
+            const result = await Swal.fire({
+                title: '¿Eliminar cliente?',
+                icon: 'warning',
+                showCancelButton: true,
+                confirmButtonText: 'Sí, borrar'
+            });
+
+            if (result.isConfirmed) {
+                const resp = await fetch("/api/Clientes/" + id, { method: "DELETE" });
+                if (resp.ok) {
+                    Swal.fire('Eliminado', '', 'success');
+                    cargarClientes();
+                }
+            }
+        }
+
+        cargarClientes();
+    </script>
+</body>
+</html>
